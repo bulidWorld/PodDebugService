@@ -61,7 +61,7 @@ metadata:
   name: pod-debug-service-resource-reader
 rules:
   - apiGroups: ["*"]
-    resources: ["*"]
+    resources: ["*", "pods/log"]
     verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

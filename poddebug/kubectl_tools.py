@@ -18,45 +18,6 @@ LOG_PROPERTIES = {
     "all_pods": {"type": "boolean", "default": False,
                  "description": "读取 Job 的所有 Pod 日志，并标记 Pod 和容器来源。"},
 }
-TOOLS = [
-    {
-        "name": "api_resources",
-        "description": "发现 Kubernetes 资源类型、API 组和命名空间范围，包括 CRD。",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "get",
-        "description": "读取 Kubernetes 资源。resource 使用 pods 或 deployments.apps 等完整资源类型，"
-                       "省略 name 和 namespace 时跨命名空间列出该类型的资源。summary 返回表格。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {**RESOURCE_PROPERTIES, "output": {"enum": ["summary", "json", "yaml"]}},
-            "required": ["resource"],
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "describe",
-        "description": "查看 Kubernetes 资源详情及相关事件，支持按名称和命名空间查询。",
-        "inputSchema": {
-            "type": "object",
-            "properties": RESOURCE_PROPERTIES,
-            "required": ["resource"],
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "logs",
-        "description": "读取 Pod 或 Job 的容器日志快照。默认返回最近 100 行，"
-                       "可指定容器或读取上一次退出的容器日志。",
-        "inputSchema": {
-            "type": "object",
-            "properties": LOG_PROPERTIES,
-            "required": ["name", "namespace"],
-            "additionalProperties": False,
-        },
-    },
-]
 RESOURCE_NAME = re.compile(r"[a-z0-9][a-z0-9.-]*")
 
 

@@ -46,3 +46,103 @@ tools:
         reused: {type: boolean}
         durationMs: {type: integer}
         httpStatusCode: {type: [integer, "null"]}
+  - name: api_resources
+    description: Discover Kubernetes resource types, API groups, and namespace scope, including CRDs.
+    _meta:
+      com.zhiwenxia/approval:
+        schemaVersion: 1
+        security:
+          riskLevel: low
+          approvalMode: none
+    inputSchema:
+      type: object
+      properties: {}
+      additionalProperties: false
+  - name: get
+    description: >-
+      Read Kubernetes resources. Use complete resource types such as pods or deployments.apps.
+      When name and namespace are omitted, list the resource across all namespaces. Summary output is tabular.
+    _meta:
+      com.zhiwenxia/approval:
+        schemaVersion: 1
+        security:
+          riskLevel: high
+          approvalMode: none
+    inputSchema:
+      type: object
+      properties:
+        resource:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9.-]*$"
+        name:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9.-]*$"
+        namespace:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9.-]*$"
+        output:
+          type: string
+          enum: [summary, json, yaml]
+          default: summary
+      required: [resource]
+      additionalProperties: false
+  - name: describe
+    description: Describe a Kubernetes resource and its related events.
+    _meta:
+      com.zhiwenxia/approval:
+        schemaVersion: 1
+        security:
+          riskLevel: medium
+          approvalMode: none
+    inputSchema:
+      type: object
+      properties:
+        resource:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9.-]*$"
+        name:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9.-]*$"
+        namespace:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9.-]*$"
+      required: [resource]
+      additionalProperties: false
+  - name: logs
+    description: >-
+      Read a snapshot of Pod or Job container logs. Returns the latest 100 lines by default;
+      supports selecting a container and reading logs from the previous container instance.
+    _meta:
+      com.zhiwenxia/approval:
+        schemaVersion: 1
+        security:
+          riskLevel: high
+          approvalMode: none
+    inputSchema:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [pod, job]
+          default: pod
+        name:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9.-]*$"
+        namespace:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9.-]*$"
+        container:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9.-]*$"
+        tail:
+          type: integer
+          minimum: 1
+          default: 100
+        previous:
+          type: boolean
+          default: false
+        all_pods:
+          type: boolean
+          default: false
+      required: [name, namespace]
+      additionalProperties: false

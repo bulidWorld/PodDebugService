@@ -4,6 +4,26 @@ metadata:
   name: pod-debug-service
   namespace: pod-debug
 data:
+  KUBECONFIG: "/etc/poddebug/kubeconfig"
+  kubeconfig: |-
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: in-cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: pod-debug-service
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+    contexts:
+      - name: in-cluster
+        context:
+          cluster: in-cluster
+          user: pod-debug-service
+          namespace: pod-debug
+    current-context: in-cluster
   PODDEBUG_DEFAULT_NAMESPACE: "pod-debug"
   PODDEBUG_ALLOWED_NAMESPACES: "pod-debug"
   PODDEBUG_HTTP_HOST: "0.0.0.0"

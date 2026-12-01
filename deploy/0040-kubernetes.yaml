@@ -18,15 +18,27 @@ spec:
       serviceAccountName: pod-debug-service
       automountServiceAccountToken: true
       terminationGracePeriodSeconds: 30
+      volumes:
+        - name: kubectl-kubeconfig
+          configMap:
+            name: pod-debug-service
+            items:
+              - key: kubeconfig
+                path: kubeconfig
       containers:
         - name: server
-          image: lingxi.image.io/KunPeng/pod-debug/pod-debug-service:v0.0.0
+          image: lingxi.image.io/kunpeng/pod-debug/pod-debug-service:v0.021
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
                 name: pod-debug-service
             - secretRef:
                 name: pod-debug-service-callers
+          volumeMounts:
+            - name: kubectl-kubeconfig
+              mountPath: /etc/poddebug/kubeconfig
+              subPath: kubeconfig
+              readOnly: true
           env:
             - name: PODDEBUG_OWNER_INSTANCE
               valueFrom:

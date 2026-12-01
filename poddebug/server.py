@@ -22,6 +22,7 @@ from starlette.types import ASGIApp
 from pydantic import BaseModel, ConfigDict, Field, create_model
 import yaml
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
 
 from .auth import CallerTokenVerifier
 from .access_logging import AccessLogMiddleware
@@ -73,7 +74,7 @@ def _load_tool_contract() -> tuple[dict[str, Any], dict[str, Any]]:
     参数：
         无；可通过 PODDEBUG_MCP_CONFIG 指定契约文件路径。
     返回：
-        (完整契约, 唯一工具定义)。
+        (完整契约, exec_debug_command 工具定义)。
     异常：
         RuntimeError: 文件无法读取或 YAML 无法解析时抛出。
         ValueError: 工具定义、安全元数据或输入输出结构不匹配时抛出。
@@ -93,23 +94,42 @@ def _load_tool_contract() -> tuple[dict[str, Any], dict[str, Any]]:
     if not isinstance(contract, dict) or not isinstance(contract.get("tools"), list):
         raise ValueError("MCP contract must define a tools array")
     tools = contract["tools"]
-    if len(tools) != 1 or not isinstance(tools[0], dict):
-        raise ValueError("MCP contract must define exactly one tool")
-    tool = tools[0]
+    if not tools or any(not isinstance(item, dict) for item in tools):
+        raise ValueError("MCP contract must define one or more tool objects")
+    tool_names = [item.get("name") for item in tools]
+    if any(not isinstance(name, str) or not name for name in tool_names):
+        raise ValueError("every MCP tool must have a non-empty name")
+    if len(set(tool_names)) != len(tool_names):
+        raise ValueError("MCP tool names must be unique")
     schema_path = Path(__file__).resolve().parent / "mtap-tool.schema.yaml"
     try:
         mtap_schema = yaml.safe_load(schema_path.read_text(encoding="utf-8"))
         Draft202012Validator.check_schema(mtap_schema)
-        errors = sorted(
-            Draft202012Validator(mtap_schema).iter_errors(tool),
-            key=lambda error: list(map(str, error.absolute_path)),
-        )
     except (OSError, yaml.YAMLError) as exc:
         raise RuntimeError(f"could not load MTAP schema from {schema_path}: {exc}") from exc
-    if errors:
-        error = errors[0]
-        location = ".".join(map(str, error.absolute_path)) or "tool"
-        raise ValueError(f"MCP tool does not match MTAP schema at {location}: {error.message}")
+    for tool_definition in tools:
+        errors = sorted(
+            Draft202012Validator(mtap_schema).iter_errors(tool_definition),
+            key=lambda error: list(map(str, error.absolute_path)),
+        )
+        if errors:
+            error = errors[0]
+            location = ".".join(map(str, error.absolute_path)) or "tool"
+            raise ValueError(
+                f"MCP tool {tool_definition.get('name')!r} does not match MTAP schema "
+                f"at {location}: {error.message}"
+            )
+        try:
+            Draft202012Validator.check_schema(tool_definition["inputSchema"])
+            if "outputSchema" in tool_definition:
+                Draft202012Validator.check_schema(tool_definition["outputSchema"])
+        except SchemaError as exc:
+            raise ValueError(
+                f"MCP tool {tool_definition['name']!r} has an invalid JSON Schema: {exc}"
+            ) from exc
+    tool = next((item for item in tools if item["name"] == "exec_debug_command"), None)
+    if tool is None:
+        raise ValueError("MCP contract must define exec_debug_command")
     input_schema = tool.get("inputSchema")
     input_properties = input_schema.get("properties", {}) if isinstance(input_schema, dict) else {}
     if (
@@ -505,10 +525,20 @@ _KUBECTL_HANDLERS = {
     "describe": kubectl_describe,
     "logs": kubectl_logs,
 }
-for _tool_definition in kubectl_tools.TOOLS:
+_contract_tool_names = {tool_definition["name"] for tool_definition in MCP_CONTRACT["tools"]}
+if _contract_tool_names != {"exec_debug_command", *_KUBECTL_HANDLERS}:
+    raise ValueError("MCP contract tools do not match the registered server handlers")
+for _tool_definition in MCP_CONTRACT["tools"]:
     _tool_name = _tool_definition["name"]
+    if _tool_name == "exec_debug_command":
+        continue
     _tool_handler = _KUBECTL_HANDLERS[_tool_name]
-    mcp.add_tool(_tool_handler, name=_tool_name, description=_tool_definition["description"])
+    mcp.add_tool(
+        _tool_handler,
+        name=_tool_name,
+        description=_tool_definition["description"],
+        meta=_tool_definition["_meta"],
+    )
     _registered_info = next(
         info for info in mcp._tool_manager.list_tools() if info.name == _tool_name
     )

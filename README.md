@@ -1,6 +1,6 @@
 # Pod Debug Service
 
-单副本 Kubernetes MCP 服务，在集群中按需创建并复用网络诊断 Pod。服务支持网络诊断工具 `exec_debug_command`（`http`、`dns`、`tcp`），并提供只读 Kubernetes 资源工具 `api_resources`、`get`、`describe` 和 `logs`。
+单副本 Kubernetes MCP 服务，在集群中按需创建并复用网络诊断 Pod。服务支持网络诊断工具 `exec_debug_command`（`http`、`dns`、`tcp`），并提供只读 Kubernetes 资源工具 `api_resources`、`get`、`describe` 和 `logs`。所有 MCP 工具定义及 MTAP 元数据统一维护在 `api/mcp.yaml`，服务启动时按 `models/mtap-tool.schema.yaml` 校验每个工具。
 
 ## 运行
 
@@ -13,7 +13,7 @@ PODDEBUG_ALLOWED_NAMESPACES=network-probe,monitoring pod-debug-service
 
 服务通过 MCP Streamable HTTP 传输，默认监听 `0.0.0.0:8000/api/v1/mcp`。请求需携带 `Authorization: Bearer <token>`；令牌及调用方工具授权从 `MCP_CALLERS_JSON` 读取。Kubernetes 部署使用 Secret 注入此变量，集群内使用 ServiceAccount 凭据访问 API；本地调试时读取 kubeconfig。
 
-只读 Kubernetes 工具从 MCP 服务的同一 Streamable HTTP endpoint 发布，不再单独运行 stdio 进程。调用方需在 `MCP_CALLERS_JSON` 的 `tools` 列表中获准使用对应工具名（或 `ALL`）。这些工具需要镜像内的 `kubectl`，并由部署 RBAC 赋予集群范围的 `get`、`list`、`watch` 权限。
+只读 Kubernetes 工具从 MCP 服务的同一 Streamable HTTP endpoint 发布，不再单独运行 stdio 进程。调用方需在 `MCP_CALLERS_JSON` 的 `tools` 列表中获准使用对应工具名（或 `ALL`）。工具定义来自 `api/mcp.yaml`；命令构造和运行时参数值校验位于 `poddebug/kubectl_tools.py`。这些工具需要镜像内的 `kubectl`，并由部署 RBAC 赋予集群范围的 `get`、`list`、`watch` 权限。
 
 | MCP 工具 | 用途 |
 | --- | --- |
