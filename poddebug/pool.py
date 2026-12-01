@@ -47,8 +47,6 @@ class PodRecord:
     state: str = "IDLE"
     #: 最近一次进入空闲状态的 Unix 时间戳。
     last_idle: float = field(default_factory=time.time)
-    #: 重启恢复后置为 True，避免未核实的旧 Exec Pod 被复用或回收。
-    uncertain: bool = False
     #: 预留给记录级同步的线程锁。
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -78,7 +76,7 @@ class DebugPodPool:
         参数：
             无。
         返回：
-            无；无法确认旧 Exec 状态的恢复 Pod 会保持 uncertain 状态。
+            无；Running 且 Ready 的受管 Pod 会以空闲状态恢复到本地池。
         """
         # 逐命名空间查询本服务和当前配置档案创建的 Pod，避免接管其他资源。
         for namespace in sorted(self.settings.allowed_namespaces):
@@ -106,9 +104,9 @@ class DebugPodPool:
                 except (KeyError, ValueError):
                     last_idle = time.time()
                 rec = PodRecord(namespace, pod.metadata.name, pod.spec.node_name,
-                                last_idle=last_idle, uncertain=True)
+                                last_idle=last_idle)
                 self.records[(namespace, rec.name)] = rec
-                log_event(LOG, logging.INFO, "business", "发现并保护待确认的诊断 Pod",
+                log_event(LOG, logging.INFO, "business", "发现并恢复可用的诊断 Pod",
                           namespace=namespace, pod_name=rec.name, node_name=rec.node_name)
         self._cleaner_task = asyncio.create_task(self._cleanup_loop(), name="pod-cleaner")
 
@@ -149,7 +147,7 @@ class DebugPodPool:
         返回：
             记录可供该请求复用时返回 True。
         """
-        return (rec.namespace == namespace and rec.state == "IDLE" and not rec.uncertain
+        return (rec.namespace == namespace and rec.state == "IDLE"
                 and (node_name is None or rec.node_name == node_name))
 
     async def acquire(self, namespace: str, node_name: str | None) -> tuple[PodRecord, bool]:
@@ -165,33 +163,42 @@ class DebugPodPool:
         """
         if node_name and not self.settings.allowed_nodes:
             raise PoolError("node_name requires an explicit PODDEBUG_ALLOWED_NODES allowlist")
-        async with self._lock:
-            # 优先选择活跃任务最少的兼容 Pod，降低单个 Pod 的并发压力。
-            candidates = [r for r in self.records.values() if self._matches(r, namespace, node_name)
-                          and r.active < self.settings.max_exec_per_pod]
-            candidates.sort(key=lambda r: (r.active, r.name))
-            if candidates:
-                rec = candidates[0]
-                rec.active += 1
-                return rec, True
-            total = len([r for r in self.records.values() if r.state != "DELETED"])
-            per_ns = len([r for r in self.records.values()
-                          if r.namespace == namespace and r.state != "DELETED"])
-            if total >= self.settings.max_pods_global or per_ns >= self.settings.max_pods_per_namespace:
-                recoverable = any(r.uncertain and r.namespace == namespace and
-                                  (node_name is None or r.node_name == node_name)
-                                  and r.active < self.settings.max_exec_per_pod for r in self.records.values())
-                detail = "; recovered Pods are awaiting safe revalidation" if recoverable else ""
-                raise PoolError("debug Pod capacity reached; retry after a Pod becomes available" + detail)
-            # Reserve creation while holding the lock so simultaneous requests do not overshoot limits.
-            name = "debug-net-" + uuid.uuid4().hex[:10]
-            rec = PodRecord(namespace, name, None, active=1, state="CREATING")
-            self.records[(namespace, name)] = rec
+        wait_deadline = time.monotonic() + self.settings.pod_start_timeout_seconds
+        while True:
+            async with self._lock:
+                # 优先选择活跃任务最少的兼容 Pod，降低单个 Pod 的并发压力。
+                candidates = [r for r in self.records.values() if self._matches(r, namespace, node_name)
+                              and r.active < self.settings.max_exec_per_pod]
+                candidates.sort(key=lambda r: (r.active, r.name))
+                if candidates:
+                    rec = candidates[0]
+                    rec.active += 1
+                    return rec, True
+                total = len([r for r in self.records.values() if r.state != "DELETED"])
+                per_ns = len([r for r in self.records.values()
+                              if r.namespace == namespace and r.state != "DELETED"])
+                if total >= self.settings.max_pods_global or per_ns >= self.settings.max_pods_per_namespace:
+                    # 槽位被匹配的创建中 Pod 占用时，等待它就绪或创建失败后重新分配。
+                    creating = any(r.state == "CREATING" and r.namespace == namespace
+                                   and (node_name is None or r.node_name in (None, node_name))
+                                   for r in self.records.values())
+                    if creating and time.monotonic() < wait_deadline:
+                        rec = None
+                    else:
+                        raise PoolError("debug Pod capacity reached")
+                else:
+                    # 在锁内预留创建名额，避免并发请求突破数量限制。
+                    name = "debug-net-" + uuid.uuid4().hex[:10]
+                    rec = PodRecord(namespace, name, None, active=1, state="CREATING")
+                    self.records[(namespace, name)] = rec
+            if rec is None:
+                await asyncio.sleep(0.2)
+                continue
+            break
         try:
             await self._create_and_wait(rec, node_name)
             async with self._lock:
                 rec.state = "IDLE"
-                rec.uncertain = False
             log_event(LOG, logging.INFO, "business", "诊断 Pod 创建并就绪",
                       namespace=namespace, pod_name=rec.name, node_name=rec.node_name)
             return rec, False
@@ -370,7 +377,7 @@ class DebugPodPool:
             条件满足且 Kubernetes Annotation 更新成功时返回 True。
         """
         async with self._lock:
-            if rec.state != "IDLE" or rec.active or rec.uncertain:
+            if rec.state != "IDLE" or rec.active:
                 return False
             if time.time() - rec.last_idle < self.settings.idle_ttl_seconds:
                 return False
