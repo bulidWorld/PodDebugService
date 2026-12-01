@@ -17,6 +17,7 @@ from kubernetes import client, config
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
+from starlette.applications import Starlette
 from starlette.types import ASGIApp
 from pydantic import BaseModel, ConfigDict, Field, create_model
 import yaml
@@ -28,6 +29,7 @@ from .config import Settings
 from .executor import ValidationError, build_command, execute
 from .logging_utils import configure_logging, log_event
 from .pool import DebugPodPool
+from . import kubectl_tools
 
 LOG = logging.getLogger("poddebug")
 settings = Settings.from_env()
@@ -176,24 +178,6 @@ def _load_tool_contract() -> tuple[dict[str, Any], dict[str, Any]]:
 MCP_CONTRACT, TOOL_CONTRACT = _load_tool_contract()
 
 
-@asynccontextmanager
-async def _lifespan(_: FastMCP) -> AsyncIterator[None]:
-    """管理 MCP 服务启动和退出期间的 Kubernetes 资源生命周期。
-
-    参数：
-        _: FastMCP 服务实例，由生命周期管理器传入。
-    返回：
-        异步上下文迭代器；启动 Pod 池后让服务运行，退出时关闭清理器。
-    """
-    _init_kubernetes()
-    assert pool is not None
-    await pool.start()
-    try:
-        yield
-    finally:
-        await pool.close()
-
-
 mcp = FastMCP(
     "kubernetes-network-diagnostics",
     host=settings.http_host,
@@ -205,7 +189,6 @@ mcp = FastMCP(
         resource_server_url=settings.public_url,
         validate_token_resource=False,
     ),
-    lifespan=_lifespan,
 )
 
 
@@ -398,6 +381,72 @@ async def exec_debug_command(
             await pool.release(record)
 
 
+def _call_kubectl_tool(tool_name: str, arguments: dict[str, Any]) -> str:
+    """校验调用方工具权限并执行只读 kubectl 工具。
+
+    参数：
+        tool_name: kubectl MCP 工具名称。
+        arguments: 工具调用参数。
+    返回：
+        kubectl 输出文本或面向调用方的错误说明。
+    """
+    access_token = get_access_token()
+    if access_token is None or (
+        "ALL" not in access_token.scopes and tool_name not in access_token.scopes
+    ):
+        raise PermissionError("caller is not authorized for " + tool_name)
+    result = kubectl_tools.call_tool({"name": tool_name, "arguments": arguments})
+    if result["isError"]:
+        raise ValueError(result["content"][0]["text"])
+    return result["content"][0]["text"]
+
+
+def api_resources() -> str:
+    """列出 Kubernetes API 资源类型和 API 组。
+
+    参数：无。
+    返回：API 资源列表文本。
+    """
+    return _call_kubectl_tool("api_resources", {})
+
+
+def kubectl_get(resource: str, name: str | None = None, namespace: str | None = None,
+                output: str = "summary") -> str:
+    """读取 Kubernetes 资源，可选返回 JSON 或 YAML。
+
+    参数：resource 为资源类型；name 和 namespace 为可选定位字段；output 为输出格式。
+    返回：资源查询结果文本。
+    """
+    return _call_kubectl_tool("get", {key: value for key, value in {
+        "resource": resource, "name": name, "namespace": namespace, "output": output
+    }.items() if value is not None})
+
+
+def kubectl_describe(resource: str, name: str | None = None, namespace: str | None = None) -> str:
+    """查看 Kubernetes 资源详情和相关事件。
+
+    参数：resource 为资源类型；name 和 namespace 为可选定位字段。
+    返回：资源详情文本。
+    """
+    return _call_kubectl_tool("describe", {key: value for key, value in {
+        "resource": resource, "name": name, "namespace": namespace
+    }.items() if value is not None})
+
+
+def kubectl_logs(name: str, namespace: str, kind: str = "pod", container: str | None = None,
+                 tail: int = 100, previous: bool = False, all_pods: bool = False) -> str:
+    """读取 Pod 或 Job 的容器日志快照。
+
+    参数：name 和 namespace 定位资源；kind 选择 Pod 或 Job；container 指定容器；
+        tail 指定行数；previous 读取上次容器日志；all_pods 读取 Job 的全部 Pod。
+    返回：容器日志文本。
+    """
+    return _call_kubectl_tool("logs", {key: value for key, value in {
+        "name": name, "namespace": namespace, "kind": kind, "container": container,
+        "tail": tail, "previous": previous, "all_pods": all_pods
+    }.items() if value is not None})
+
+
 def _input_model_from_schema(schema: dict[str, Any]) -> type[BaseModel]:
     """根據 MCP 輸入 schema 建立 FastMCP 可識別的參數模型。
 
@@ -450,6 +499,21 @@ registered_info.parameters = _input_model_from_schema(TOOL_CONTRACT["inputSchema
 )
 registered_info.fn_metadata.output_schema = TOOL_CONTRACT["outputSchema"]
 
+_KUBECTL_HANDLERS = {
+    "api_resources": api_resources,
+    "get": kubectl_get,
+    "describe": kubectl_describe,
+    "logs": kubectl_logs,
+}
+for _tool_definition in kubectl_tools.TOOLS:
+    _tool_name = _tool_definition["name"]
+    _tool_handler = _KUBECTL_HANDLERS[_tool_name]
+    mcp.add_tool(_tool_handler, name=_tool_name, description=_tool_definition["description"])
+    _registered_info = next(
+        info for info in mcp._tool_manager.list_tools() if info.name == _tool_name
+    )
+    _registered_info.parameters = _tool_definition["inputSchema"]
+
 
 def main() -> None:
     """配置标准错误日志并以 Streamable HTTP 方式运行 MCP 服务。
@@ -467,6 +531,30 @@ def main() -> None:
 
 
 _streamable_http_app = mcp.streamable_http_app()
+_mcp_http_lifespan = _streamable_http_app.router.lifespan_context
+
+
+@asynccontextmanager
+async def _http_lifespan(app: Starlette) -> AsyncIterator[None]:
+    """在 HTTP 服务运行期间共享 Pod 池，并管理 MCP 会话。
+
+    参数：
+        app: 提供 Streamable HTTP 入口的 Starlette 应用。
+    返回：
+        异步上下文迭代器；服务退出时先关闭 MCP 会话，再停止清理器。
+    """
+    _init_kubernetes()
+    pod_pool = pool
+    assert pod_pool is not None
+    await pod_pool.start()
+    try:
+        async with _mcp_http_lifespan(app):
+            yield
+    finally:
+        await pod_pool.close()
+
+
+_streamable_http_app.router.lifespan_context = _http_lifespan
 
 
 def _logged_streamable_http_app() -> ASGIApp:

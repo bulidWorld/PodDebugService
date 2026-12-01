@@ -52,7 +52,7 @@ MultiServerMCPClient / Tool Calling
 
 **Kubernetes MCP Server**
 
-统一工具：exec_debug_command
+诊断工具：exec_debug_command；只读资源工具：api_resources、get、describe、logs
 
 **DebugPodManager**
 
@@ -94,6 +94,8 @@ Debug Pod C
 | PodStateRegistry | 管理 Pod 活跃任务数量和生命周期状态        |
 
 所有模块部署在 Kubernetes MCP Server 内部，不需要独立微服务。
+
+除网络诊断工具外，服务还在同一 Streamable HTTP MCP endpoint 发布只读资源工具 `api_resources`、`get`、`describe` 和 `logs`。这些工具将受限参数映射为 kubectl 命令，调用方通过 `MCP_CALLERS_JSON.tools` 按工具名授权；服务账号另由 ClusterRole 获得集群范围的 `get`、`list`、`watch` 权限。该权限允许读取 Secret 等所有资源，因此只应向可信调用方开放相应工具。
 
 ## **3. MCP 工具接口设计**
 
