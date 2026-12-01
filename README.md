@@ -1,6 +1,6 @@
 # Pod Debug Service
 
-单副本 Kubernetes MCP 服务，在集群中按需创建并复用网络诊断 Pod。服务支持网络诊断工具 `exec_debug_command`（`http`、`dns`、`tcp`），并提供只读 Kubernetes 资源工具 `api_resources`、`get`、`describe` 和 `logs`。所有 MCP 工具定义及 MTAP 元数据统一维护在 `api/mcp.yaml`，服务启动时按 `models/mtap-tool.schema.yaml` 校验每个工具。
+单副本 Kubernetes MCP 服务，在集群中按需创建并复用网络诊断 Pod。服务支持网络诊断工具 `diagnose_network_connectivity`（`http`、`dns`、`tcp`），并提供只读 Kubernetes 资源工具 `list_kubernetes_api_resources`、`get_kubernetes_resources`、`describe_kubernetes_resource` 和 `get_kubernetes_container_logs`。所有 MCP 工具定义及 MTAP 元数据统一维护在 `api/mcp.yaml`，服务启动时按 `models/mtap-tool.schema.yaml` 校验每个工具。
 
 ## 运行
 
@@ -17,10 +17,10 @@ PODDEBUG_ALLOWED_NAMESPACES=network-probe,monitoring pod-debug-service
 
 | MCP 工具 | 用途 |
 | --- | --- |
-| `api_resources` | 发现资源类型、API 组及 CRD |
-| `get` | 获取资源摘要、JSON 或 YAML |
-| `describe` | 查看资源详情和相关事件 |
-| `logs` | 读取 Pod 或 Job 容器日志快照 |
+| `list_kubernetes_api_resources` | 发现资源类型、API 组及 CRD |
+| `get_kubernetes_resources` | 获取 Kubernetes 资源摘要、JSON 或 YAML |
+| `describe_kubernetes_resource` | 查看 Kubernetes 资源详情和相关事件 |
+| `get_kubernetes_container_logs` | 返回 Pod 或 Job 容器日志摘要及符合资源 schema 的内嵌文本资源 |
 
 ## 配置
 

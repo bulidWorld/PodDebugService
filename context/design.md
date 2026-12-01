@@ -52,7 +52,7 @@ MultiServerMCPClient / Tool Calling
 
 **Kubernetes MCP Server**
 
-诊断工具：exec_debug_command；只读资源工具：api_resources、get、describe、logs
+诊断工具：`diagnose_network_connectivity`；只读资源工具：`list_kubernetes_api_resources`、`get_kubernetes_resources`、`describe_kubernetes_resource`、`get_kubernetes_container_logs`
 
 **DebugPodManager**
 
@@ -95,7 +95,9 @@ Debug Pod C
 
 所有模块部署在 Kubernetes MCP Server 内部，不需要独立微服务。
 
-除网络诊断工具外，服务还在同一 Streamable HTTP MCP endpoint 发布只读资源工具 `api_resources`、`get`、`describe` 和 `logs`。这些工具将受限参数映射为 kubectl 命令，调用方通过 `MCP_CALLERS_JSON.tools` 按工具名授权；服务账号另由 ClusterRole 获得集群范围的 `get`、`list`、`watch` 权限。该权限允许读取 Secret 等所有资源，因此只应向可信调用方开放相应工具。
+除网络诊断工具外，服务还在同一 Streamable HTTP MCP endpoint 发布只读资源工具 `list_kubernetes_api_resources`、`get_kubernetes_resources`、`describe_kubernetes_resource` 和 `get_kubernetes_container_logs`。这些工具将受限参数映射为 kubectl 命令，调用方通过 `MCP_CALLERS_JSON.tools` 按工具名授权；服务账号另由 ClusterRole 获得集群范围的 `get`、`list`、`watch` 权限。该权限允许读取 Secret 等所有资源，因此只应向可信调用方开放相应工具。
+
+`get_kubernetes_container_logs` 将日志正文暂存在 MCP Server 内存中，并返回短摘要和资源链接；原调用方可在 15 分钟内按需读取，超时或达到缓存上限时资源会被清理，避免大段日志默认进入 Agent 上下文。
 
 ## **3. MCP 工具接口设计**
 
@@ -105,7 +107,7 @@ Debug Pod C
 
 对外只提供：
 
-`exec_debug_command`
+`diagnose_network_connectivity`
 
 工具参数：
 

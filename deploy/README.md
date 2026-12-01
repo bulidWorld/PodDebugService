@@ -12,7 +12,9 @@ kubectl apply -f deploy/0035-callers-secret.yaml
 kubectl apply -f deploy/0040-kubernetes.yaml
 ```
 
-`api/mcp.yaml` 定义所有 MCP 工具的输入输出 schema 和 MTAP 元数据，每个工具定义均按 `models/mtap-tool.schema.yaml` 校验。服务通过 MCP Streamable HTTP 发布只读 kubectl 工具 `api_resources`、`get`、`describe`、`logs`；其参数值校验和受限 kubectl 命令构造位于 `poddebug/kubectl_tools.py`。这些工具同样使用 `MCP_CALLERS_JSON` 授权，需在调用方 `tools` 列表中列出工具名或配置 `ALL`。kubectl 工具需要 `0020-account-role.yaml` 中的集群范围只读 RBAC。MCP YAML 不是 Kubernetes 资源，不能用 `kubectl apply`。生产环境请将 `0035-callers-secret.yaml` 中的示例 token 替换为长随机值，避免将生产 token 提交到版本库。集群外访问时应配置 TLS Ingress/Gateway，并把 `PODDEBUG_PUBLIC_URL` 与 `api/mcp.yaml` 中的 URL 改成外部 HTTPS 地址。
+`api/mcp.yaml` 定义所有 MCP 工具的输入输出 schema 和 MTAP 元数据，每个工具定义均按 `models/mtap-tool.schema.yaml` 校验。服务通过 MCP Streamable HTTP 发布只读 kubectl 工具 `list_kubernetes_api_resources`、`get_kubernetes_resources`、`describe_kubernetes_resource`、`get_kubernetes_container_logs`；其参数值校验和受限 kubectl 命令构造位于 `poddebug/kubectl_tools.py`。这些工具同样使用 `MCP_CALLERS_JSON` 授权，需在调用方 `tools` 列表中列出工具名或配置 `ALL`。kubectl 工具需要 `0020-account-role.yaml` 中的集群范围只读 RBAC。MCP YAML 不是 Kubernetes 资源，不能用 `kubectl apply`。生产环境请将 `0035-callers-secret.yaml` 中的示例 token 替换为长随机值，避免将生产 token 提交到版本库。集群外访问时应配置 TLS Ingress/Gateway，并把 `PODDEBUG_PUBLIC_URL` 与 `api/mcp.yaml` 中的 URL 改成外部 HTTPS 地址。
+
+`get_kubernetes_container_logs` 返回简短摘要和符合 `models/tool_resource_schema.yaml` 的内嵌文本资源；日志同时在服务内存中保留 15 分钟，且只允许原调用方通过资源 URI 读取。
 
 MCP endpoint 为 `http://pod-debug-service.pod-debug.svc.cluster.local:8000/api/v1/mcp`。集群内客户端使用 `Authorization: Bearer <token>` 请求。
 

@@ -1,0 +1,72 @@
+
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://zhiwenxia.org/schemas/tool-resource-v1.schema.yaml
+title: 基于 MCP 协议的工具文本资源自定义约束
+description: >-
+  本 Schema 基于 MCP 协议定义的 EmbeddedResource / TextResourceContents 结构，
+  为本服务处理 MCP 工具返回的文本资源增加自定义约束；它不是 MCP 官方发布的 Schema，
+  也不约束 MCP tools/list 中的工具参数或独立的 resources/read 响应。
+  本服务会将符合此约束的文本资源正文保存到当前会话 workspace，并将内容块转换为文件引用。
+$comment: >-
+  MCP EmbeddedResource 的标准外层为 type=resource 和 resource 对象；其内嵌资源可以是文本或二进制。
+  本服务当前仅保存 resource.text 为字符串的文本资源。MCP 二进制 blob 不适用此 Schema 的文本约束，
+  会按工具原始结果保留，不会由文本资源处理逻辑写入 workspace。
+
+type: object
+required: [type, resource]
+
+properties:
+  type:
+    const: resource
+    description: MCP EmbeddedResource 内容块类型标记。
+
+  resource:
+    $ref: '#/$defs/TextResourceContents'
+
+  annotations:
+    type: object
+    description: MCP 内容注解，可选；本服务不根据该字段决定资源保存行为。
+    additionalProperties: true
+
+additionalProperties: true
+
+$defs:
+  TextResourceContents:
+    title: 基于 MCP TextResourceContents 的服务端自定义文本资源
+    description: >-
+      对象结构基于 MCP TextResourceContents，但本服务自定义了 uri 的语义：
+      uri 是本地文件名或文件标识，不是 MCP 标准中的远程资源 URI。
+      text 是具体正文；mimeType 按 MCP 协议保持可选。
+      额外属性允许兼容 MCP 扩展字段。
+
+    type: object
+    required: [uri, text]
+
+    properties:
+      uri:
+        type: string
+        minLength: 1
+        description: >-
+          本地存放该资源时使用的文件名或文件标识，
+          不是 MCP 远程资源地址，也不是下载地址。
+          调用方应提供文件名，不应提供用于访问或下载内容的 URL。
+
+      mimeType:
+        type: string
+        enum:
+          - text/plain
+          - text/markdown
+          - text/csv
+          - text/html
+          - text/xml
+          - application/json
+          - application/yaml
+        description: >-
+          MCP 资源 MIME 类型，可选；
+          若提供则保留在生成的文件引用中。
+
+      text:
+        type: string
+        description: 资源的具体文本正文；不应填写下载链接。
+
+    additionalProperties: true

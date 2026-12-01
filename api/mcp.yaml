@@ -3,7 +3,7 @@ name: kubernetes-network-diagnostics
 version: "0.1.0"
 transport: streamable-http
 tools:
-  - name: exec_debug_command
+  - name: diagnose_network_connectivity
     description: Run an HTTP, DNS, or TCP connectivity check inside a Kubernetes debug Pod.
     _meta:
       com.zhiwenxia/approval:
@@ -46,7 +46,7 @@ tools:
         reused: {type: boolean}
         durationMs: {type: integer}
         httpStatusCode: {type: [integer, "null"]}
-  - name: api_resources
+  - name: list_kubernetes_api_resources
     description: Discover Kubernetes resource types, API groups, and namespace scope, including CRDs.
     _meta:
       com.zhiwenxia/approval:
@@ -58,7 +58,7 @@ tools:
       type: object
       properties: {}
       additionalProperties: false
-  - name: get
+  - name: get_kubernetes_resources
     description: >-
       Read Kubernetes resources. Use complete resource types such as pods or deployments.apps.
       When name and namespace are omitted, list the resource across all namespaces. Summary output is tabular.
@@ -86,7 +86,7 @@ tools:
           default: summary
       required: [resource]
       additionalProperties: false
-  - name: describe
+  - name: describe_kubernetes_resource
     description: Describe a Kubernetes resource and its related events.
     _meta:
       com.zhiwenxia/approval:
@@ -108,10 +108,11 @@ tools:
           pattern: "^[a-z0-9][a-z0-9.-]*$"
       required: [resource]
       additionalProperties: false
-  - name: logs
+  - name: get_kubernetes_container_logs
     description: >-
-      Read a snapshot of Pod or Job container logs. Returns the latest 100 lines by default;
-      supports selecting a container and reading logs from the previous container instance.
+      Read a snapshot of Pod or Job container logs. Returns a short summary and an embedded text resource
+      containing the log contents, with a filename URI that the service can save into the caller workspace.
+      Returns the latest 100 lines by default and supports selecting a container or previous instance.
     _meta:
       com.zhiwenxia/approval:
         schemaVersion: 1

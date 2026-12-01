@@ -70,13 +70,18 @@ def build_command(tool: str, arguments: dict) -> list[str]:
         arguments: 工具输入参数。
     返回值：kubectl 参数列表。
     """
-    if tool == "api_resources" and not arguments:
+    if tool == "list_kubernetes_api_resources" and not arguments:
         return ["api-resources"]
-    if tool == "logs":
+    if tool == "get_kubernetes_container_logs":
         return build_logs_command(arguments)
-    if tool in ("get", "describe"):
+    command_by_tool = {
+        "get_kubernetes_resources": "get",
+        "describe_kubernetes_resource": "describe",
+    }
+    if tool in command_by_tool:
+        kubectl_command = command_by_tool[tool]
         allowed = {"resource", "name", "namespace"}
-        if tool == "get":
+        if kubectl_command == "get":
             allowed.add("output")
         if arguments.keys() - allowed:
             raise ValueError(f"{tool} 收到未知参数")
@@ -85,7 +90,7 @@ def build_command(tool: str, arguments: dict) -> list[str]:
             not isinstance(value, str) or not RESOURCE_NAME.fullmatch(value) for value in values
         ):
             raise ValueError("请输入有效的资源类型、名称和命名空间")
-        command = [tool, arguments["resource"]]
+        command = [kubectl_command, arguments["resource"]]
         if "name" in arguments:
             command.append(arguments["name"])
         if "namespace" in arguments:
@@ -123,7 +128,7 @@ def call_tool(params: dict) -> dict:
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
         message, failed = str(exc), True
     if len(message) > 48_000:
-        hint = "请减小 tail 或指定单个 Pod 和容器。" if tool == "logs" else "请按命名空间或资源名称缩小查询范围。"
+        hint = "请减小 tail 或指定单个 Pod 和容器。" if tool == "get_kubernetes_container_logs" else "请按命名空间或资源名称缩小查询范围。"
         message = message[:48_000] + f"\n输出已截断，{hint}"
     return {"content": [{"type": "text", "text": message}], "isError": failed}
 
