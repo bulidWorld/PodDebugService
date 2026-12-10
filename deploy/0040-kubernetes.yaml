@@ -27,7 +27,7 @@ spec:
                 path: kubeconfig
       containers:
         - name: server
-          image: lingxi.image.io/kunpeng/pod-debug/pod-debug-service:v0.021
+          image: lingxi.image.io/kunpeng/pod-debug/pod-debug-service:snapshot-0.0.1-20261210113556
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:

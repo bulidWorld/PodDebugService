@@ -207,7 +207,7 @@ mcp = FastMCP(
     "kubernetes-network-diagnostics",
     host=settings.http_host,
     port=settings.http_port,
-    streamable_http_path="/api/v1/mcp",
+    streamable_http_path="/pod-debug-service/api/v1/mcp",
     token_verifier=token_verifier,
     auth=AuthSettings(
         issuer_url=settings.public_url,

@@ -16,7 +16,7 @@ kubectl apply -f deploy/0040-kubernetes.yaml
 
 `get_kubernetes_container_logs` 返回简短摘要和符合 `models/tool_resource_schema.yaml` 的内嵌文本资源；日志同时在服务内存中保留 15 分钟，且只允许原调用方通过资源 URI 读取。
 
-MCP endpoint 为 `http://pod-debug-service.pod-debug.svc.cluster.local:8000/api/v1/mcp`。集群内客户端使用 `Authorization: Bearer <token>` 请求。
+MCP endpoint 为 `http://pod-debug-service.pod-debug.svc.cluster.local:8000/pod-debug-service/api/v1/mcp`。集群内客户端使用 `Authorization: Bearer <token>` 请求。
 
 `0040-kubernetes.yaml` 包含单副本 Deployment 和 ClusterIP Service。将其中的镜像占位符替换为已推送的服务镜像。
 
